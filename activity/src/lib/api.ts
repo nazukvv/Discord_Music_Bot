@@ -120,6 +120,9 @@ export const api = {
   jump: (index: number, id: string) => request<MutationResult>("POST", "/api/queue/jump", { index, id }),
   summon: (channelId: string) => request<MutationResult>("POST", "/api/summon", { channel_id: channelId }),
 
+  /** Підписане посилання на кліп треку, що зараз грає (відео без звуку, через бота). */
+  video: (videoId: string) => request<{ url: string }>("GET", withGuild("/api/video", { id: videoId })),
+
   // ---------- бібліотека ----------
   me: () => request<Me>("GET", "/api/me"),
   history: (signal?: AbortSignal) => request<{ tracks: HistoryTrack[] }>("GET", withGuild("/api/history"), undefined, signal),

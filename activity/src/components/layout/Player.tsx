@@ -1,5 +1,6 @@
 import {
   ListMusic,
+  MonitorPlay,
   LoaderCircle,
   Pause,
   Play,
@@ -17,6 +18,7 @@ import { type CSSProperties, useEffect, useRef, useState } from "react";
 import { control, seek } from "../../lib/actions";
 import { fmtTime } from "../../lib/format";
 import type { Perms } from "../../lib/perms";
+import { router, useRouter } from "../../lib/router";
 import { usePosition } from "../../lib/store";
 import type { GuildState, PlayerState } from "../../lib/types";
 import { Cover } from "../Cover";
@@ -42,13 +44,22 @@ export function PlayerBar({
 }) {
   const player = state.player;
   const current = player?.current ?? null;
+  const { route } = useRouter();
+  const onNow = route.name === "now";
 
   return (
     <footer className="shrink-0 border-t border-line bg-main px-4 pt-3 pb-3 lg:px-8">
       <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-3">
         <div className="min-w-0">{showTrack && current && <TrackInfo state={state} />}</div>
         <Controls state={state} perms={perms} withLike />
-        <div className="flex justify-end">
+        <div className="flex justify-end gap-1">
+          <IconButton
+            label={onNow ? "Назад" : "Зараз грає — кліп"}
+            active={onNow}
+            onClick={() => (onNow ? router.back() : router.go({ name: "now" }))}
+          >
+            <MonitorPlay className="size-[18px]" />
+          </IconButton>
           <IconButton
             label={panelOpen ? "Сховати чергу" : "Черга і зараз грає"}
             active={panelOpen}

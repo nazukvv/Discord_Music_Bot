@@ -1,9 +1,10 @@
-import { ChevronDown, Disc3, Headphones, ListPlus, LoaderCircle, Pause, Radio, Search, X } from "lucide-react";
+import { ChevronDown, Disc3, Headphones, ListPlus, LoaderCircle, Maximize2, Pause, Radio, Search, X } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import type { ReactNode } from "react";
 import { summon } from "../../lib/actions";
 import { openDialog } from "../../lib/dialogs";
 import { fmtTime, plural } from "../../lib/format";
+import { useClipMode } from "../../lib/clip";
 import { useLibrary } from "../../lib/library";
 import type { Perms } from "../../lib/perms";
 import { router } from "../../lib/router";
@@ -13,6 +14,7 @@ import { Pill } from "../ui/Buttons";
 import { Avatar, Equalizer, LikeButton } from "../ui/Bits";
 import { Tabs } from "../ui/Hero";
 import { Controls, SeekBar, VolumeButton } from "./Player";
+import { ClipToggle, VideoClip } from "../VideoClip";
 import { QueueList } from "./QueueList";
 
 export type PanelTab = "now" | "queue";
@@ -23,6 +25,8 @@ interface Props {
   tab: PanelTab;
   onTab: (tab: PanelTab) => void;
   onClose: () => void;
+  /** Можна показувати кліп (ні — коли він уже грає на сторінці «Зараз грає»: два відео — подвійний трафік). */
+  video?: boolean;
 }
 
 /** Права панель ~290px (≥1280px): вкладки «Зараз грає» / «Черга». */
@@ -115,7 +119,7 @@ export function NowPlayingSheet({ open, ...props }: Props & { open: boolean }) {
                 canControl={perms.canControl}
               />
             ) : (
-              <NowPlayingCard state={state} perms={perms} large />
+              <NowPlayingCard state={state} perms={perms} video={props.video} large />
             )}
           </div>
           {props.tab === "now" && state.player?.current && (
@@ -164,7 +168,7 @@ function PanelHeader({ state, tab, onTab, onClose }: Props) {
   );
 }
 
-function PanelBody({ state, perms, tab, onTab }: Props) {
+function PanelBody({ state, perms, tab, onTab, video }: Props) {
   const player = state.player;
   if (tab === "queue") {
     return (
@@ -181,7 +185,7 @@ function PanelBody({ state, perms, tab, onTab }: Props) {
   return (
     <div className="flex flex-col gap-3 pt-4">
       {state.voice_channel && <UpNextCard state={state} onShowQueue={() => onTab("queue")} />}
-      <NowPlayingCard state={state} perms={perms} />
+      <NowPlayingCard state={state} perms={perms} video={video} />
     </div>
   );
 }
@@ -225,8 +229,19 @@ function UpNextCard({ state, onShowQueue }: { state: GuildState; onShowQueue: ()
 }
 
 /** «Зараз грає»: велика обкладинка з темним градієнтом і заголовком поверх, нижче — трек і хто замовив. */
-export function NowPlayingCard({ state, perms, large = false }: { state: GuildState; perms: Perms; large?: boolean }) {
+export function NowPlayingCard({
+  state,
+  perms,
+  large = false,
+  video = false,
+}: {
+  state: GuildState;
+  perms: Perms;
+  large?: boolean;
+  video?: boolean;
+}) {
   const lib = useLibrary();
+  const mode = useClipMode();
   const player = state.player;
   const current = player?.current ?? null;
 
@@ -263,9 +278,19 @@ export function NowPlayingCard({ state, perms, large = false }: { state: GuildSt
   }
 
   const paused = !!player?.paused || !!player?.preparing;
+  const showClip = video && mode === "clip" && !current.is_live;
   return (
-    <section className={`overflow-hidden ${large ? "" : "rounded-xl bg-side"}`}>
+    <section className={`overflow-clip ${large ? "" : "rounded-xl bg-side"}`}>
       <div className={`relative overflow-hidden ${large ? "rounded-2xl" : ""}`}>
+        {showClip ? (
+          <>
+            <p className={`flex items-center gap-2 text-[13px] font-semibold ${large ? "pb-3" : "px-4 pt-3 pb-2.5"}`}>
+              <Equalizer paused={paused} /> Зараз грає
+            </p>
+            <VideoClip key={current.id} track={current} player={player} className={`aspect-video w-full ${large ? "rounded-2xl" : ""}`} />
+          </>
+        ) : (
+          <>
         <AnimatePresence mode="popLayout" initial={false}>
           <motion.div
             key={current.key}
@@ -282,7 +307,25 @@ export function NowPlayingCard({ state, perms, large = false }: { state: GuildSt
           {current.is_live ? <Radio className="size-4 text-green" /> : <Equalizer paused={paused} />}
           {current.is_live ? "Пряма трансляція" : "Зараз грає"}
         </p>
-        {paused && (
+          </>
+        )}
+        {!current.is_live && (
+          <div className="absolute right-2 bottom-2 flex items-center gap-1.5">
+            {showClip && (
+              <button
+                type="button"
+                onClick={() => router.go({ name: "now" })}
+                aria-label="Кліп на весь екран"
+                title="Кліп на весь екран"
+                className="grid size-8 place-items-center rounded-full bg-black/60 text-white/85 backdrop-blur transition hover:text-white"
+              >
+                <Maximize2 className="size-3.5" />
+              </button>
+            )}
+            <ClipToggle compact />
+          </div>
+        )}
+        {paused && !showClip && (
           <span className="absolute bottom-4 left-1/2 inline-flex -translate-x-1/2 items-center gap-2 rounded-full bg-black/70 px-3.5 py-1.5 text-xs font-medium">
             {player?.preparing ? (
               <>

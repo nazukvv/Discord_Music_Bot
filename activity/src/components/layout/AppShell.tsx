@@ -9,6 +9,7 @@ import type { GuildState } from "../../lib/types";
 import { Dialogs } from "../Dialogs";
 import { HomePage } from "../pages/HomePage";
 import { LibraryPage, LikesPage, PlaylistPage, ProfilePage } from "../pages/LibraryPages";
+import { NowPage } from "../pages/NowPage";
 import { SearchPage } from "../pages/SearchPage";
 import { Toasts } from "../Toasts";
 import { MobilePlayer, PlayerBar } from "./Player";
@@ -49,7 +50,7 @@ export function AppShell({ state, online }: { state: GuildState; online: boolean
     if (xl) setPinned(true);
     else setOverlay(true);
   };
-  const panelProps = { state, perms, tab, onTab: setTab };
+  const panelProps = { state, perms, tab, onTab: setTab, video: route.name !== "now" };
 
   return (
     <div className="flex h-full overflow-hidden bg-ink">
@@ -114,6 +115,8 @@ function Page({ route, state, perms, onOpenQueue }: { route: Route; state: Guild
       return <PlaylistPage key={route.id} id={route.id} state={state} perms={perms} />;
     case "profile":
       return <ProfilePage state={state} />;
+    case "now":
+      return <NowPage state={state} perms={perms} />;
   }
 }
 
