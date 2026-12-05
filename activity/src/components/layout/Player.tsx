@@ -24,6 +24,7 @@ import type { GuildState, PlayerState } from "../../lib/types";
 import { Cover } from "../Cover";
 import { IconButton } from "../ui/Buttons";
 import { LikeButton } from "../ui/Bits";
+import { SleepButton } from "./SleepButton";
 
 /**
  * Плеєр унизу центральної колонки (≥768px): ❤, гучність, ⏮, велика біла ⏯, ⏭, повтор, shuffle;
@@ -53,6 +54,7 @@ export function PlayerBar({
         <div className="min-w-0">{showTrack && current && <TrackInfo state={state} />}</div>
         <Controls state={state} perms={perms} withLike />
         <div className="flex justify-end gap-1">
+          <SleepButton player={player} disabled={!perms.canControl || !player} />
           <IconButton
             label={onNow ? "Назад" : "Зараз грає — кліп"}
             active={onNow}

@@ -4,6 +4,7 @@ import type {
   GuildState,
   HistoryTrack,
   LoopMode,
+  LyricsResult,
   Me,
   PlayMode,
   PlaylistDetail,
@@ -97,7 +98,8 @@ export type ControlAction =
   | { action: "pause" | "resume" | "toggle" | "skip" | "stop" | "previous_restart" | "shuffle" }
   | { action: "seek"; value: number }
   | { action: "volume"; value: number }
-  | { action: "loop"; value?: LoopMode };
+  | { action: "loop"; value?: LoopMode }
+  | { action: "sleep"; value: number | "track" };
 
 export interface TokenResult {
   access_token: string;
@@ -125,8 +127,13 @@ export const api = {
 
   // ---------- бібліотека ----------
   me: () => request<Me>("GET", "/api/me"),
-  history: (signal?: AbortSignal) => request<{ tracks: HistoryTrack[] }>("GET", withGuild("/api/history"), undefined, signal),
-  recent: (signal?: AbortSignal) => request<{ tracks: HistoryTrack[] }>("GET", "/api/me/recent", undefined, signal),
+  history: (signal?: AbortSignal, limit = 30) =>
+    request<{ tracks: HistoryTrack[] }>("GET", withGuild("/api/history", { limit: String(limit) }), undefined, signal),
+  recent: (signal?: AbortSignal, limit = 20) =>
+    request<{ tracks: HistoryTrack[] }>("GET", `/api/me/recent?limit=${limit}`, undefined, signal),
+  /** Текст треку, що зараз грає (LRCLIB). */
+  lyrics: (videoId: string, signal?: AbortSignal) =>
+    request<LyricsResult>("GET", withGuild("/api/lyrics", { id: videoId }), undefined, signal),
   likes: (signal?: AbortSignal) => request<{ tracks: Track[]; total: number }>("GET", "/api/me/likes", undefined, signal),
   likeIds: () => request<{ ids: string[] }>("GET", "/api/me/likes/ids"),
   like: (videoId: string) => request<{ liked: true; added: boolean }>("PUT", `/api/me/likes/${encodeURIComponent(videoId)}`),

@@ -36,6 +36,8 @@ export interface PlayerState {
   color: string;
   last_action: string | null;
   can_seek: boolean;
+  /** Таймер сну: at — unix-час виходу; after_track — після поточного треку. */
+  sleep: { at: number | null; after_track: boolean } | null;
 }
 
 export interface You {
@@ -127,6 +129,15 @@ export interface PlaylistDetail extends PlaylistSummary {
 export interface HistoryTrack extends Track {
   played_at: number;
 }
+
+export interface LyricLine {
+  t: number;
+  text: string;
+}
+
+export type LyricsResult =
+  | { found: false }
+  | { found: true; synced: LyricLine[]; plain: string | null; artist: string; title: string; source: string };
 
 export type LibraryEvent =
   | { type: "library"; what: "likes"; video_id: string; liked: boolean }

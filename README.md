@@ -105,6 +105,7 @@
 | `/stop` | зупинити і очистити чергу (бот лишається в каналі) |
 | `/volume [рівень]` | гучність 0–150 %, без числа — показати поточну |
 | `/loop [режим]` | вимк → трек → вся черга; без параметра — перемикає по колу |
+| `/sleep хвилини` | Таймер сну: вимкнути музику через N хвилин (0 — скасувати) |
 | `/shuffle` | перемішати чергу |
 | `/remove <позиція>` | прибрати трек з черги (є підказки з назвами) |
 | `/leave` | вийти з голосового каналу |
@@ -291,6 +292,10 @@ Adolfik/
   Перемикач «Обкладинка / Кліп» — на картці (вибір запам'ятовується; на телефоні типово обкладинка).
   Кнопка 🖥 у плеєрі (або ⤢ на картці) — великий кліп на всю центральну колонку. Відео 480p іде через бота
   (~1 Мбіт/с на кожного, хто дивиться кліп); для трансляцій — лише обкладинка.
+- **Текст пісні**: вкладка «Текст» у правій панелі й на сторінці «Зараз грає» — синхронізований по рядках
+  (LRCLIB), поточний рядок підсвічено; клік по рядку — перемотати туди.
+- **Таймер сну**: 🌙 у плеєрі — вимкнути музику через 15–90 хв або після цього треку (або `/sleep`).
+- **Історія**: сторінка «Історія» — останні 100 треків сервера або лише твої, кнопка ↻ «Повторити».
 - **Клавіші**: Пробіл — пауза/відтворення, `/` — до пошуку.
 - Маленьке вікно Activity (картинка-в-картинці) — компактний плеєр.
 
@@ -317,7 +322,7 @@ Adolfik/
 | GET | `/api/state?guild=` | стан плеєра і права користувача (`you.can_control`) |
 | GET | `/api/search?q=` | пошук YouTube (до 20 результатів, з кешем) |
 | POST | `/api/play` | `{guild, query або url, mode: queue / next / now, summon?}` — без `summon` лише коли бот уже у твоєму войсі (інакше 409 `summon_required`) |
-| POST | `/api/control` | `{guild, action, value?}`: pause, resume, toggle, skip, stop, previous_restart, seek, volume, loop, shuffle |
+| POST | `/api/control` | `{guild, action, value?}`: pause, resume, toggle, skip, stop, previous_restart, seek, volume, loop, shuffle, sleep (хвилини / `"track"` / 0) |
 | POST | `/api/queue/move` · `/remove` · `/jump` | `{guild, index (from/to), id}` — індекси з 0; `id` рятує, якщо черга встигла зсунутись |
 | POST | `/api/summon` | `{guild, channel_id}` — покликати бота у войс |
 | GET/DELETE | `/api/me` | профіль і статистика / видалити свої дані |
@@ -329,7 +334,8 @@ Adolfik/
 | POST · DELETE | `/api/me/playlists/{id}/tracks` · `/tracks/{entry_id}` | додати `{video_ids}` / прибрати запис |
 | POST | `/api/me/playlists/{id}/reorder` | `{entry_id, to}` |
 | POST | `/api/me/likes/play` · `/api/me/playlists/{id}/play` | `{guild, mode, shuffle?, summon?}` |
-| GET | `/api/history?guild=` | нещодавно на сервері |
+| GET | `/api/history?guild=&limit=` | нещодавно на сервері (limit до 100) |
+| GET | `/api/lyrics?guild=&id=` | текст треку, що зараз грає (LRCLIB): `{found, synced: [{t, text}], plain}` |
 | GET | `/api/video?guild=&id=` | підписане посилання на кліп треку, що зараз грає (без звуку) |
 | GET | `/api/video/stream/{id}?t=` | саме відео через бота, з Range (шматки до 4 МБ) |
 | WS | `/api/ws?guild=` | перше повідомлення `{"type":"auth","session":"…"}`, далі сервер шле `state` і `position` |

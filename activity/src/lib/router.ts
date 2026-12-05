@@ -11,7 +11,8 @@ export type Route =
   | { name: "playlist"; id: number }
   | { name: "profile" }
   /** «Зараз грає» на всю центральну колонку — великий кліп. */
-  | { name: "now" };
+  | { name: "now" }
+  | { name: "history" };
 
 interface Snapshot {
   route: Route;
@@ -26,7 +27,7 @@ const MAX_HISTORY = 50;
 /** ?page=search|likes|library|profile|playlist-<id> — стартова сторінка (браузер/DEV, скріншоти). */
 function initialRoute(): Route {
   const page = new URLSearchParams(window.location.search).get("page") ?? "";
-  if (page === "search" || page === "likes" || page === "library" || page === "profile" || page === "now") return { name: page };
+  if (page === "search" || page === "likes" || page === "library" || page === "profile" || page === "now" || page === "history") return { name: page };
   const playlist = /^playlist-(\d+)$/.exec(page);
   if (playlist?.[1]) return { name: "playlist", id: Number(playlist[1]) };
   return { name: "home" };

@@ -1,4 +1,4 @@
-import { Heart, Home, Library, ListMusic, Plus, Search, Settings, Trash2 } from "lucide-react";
+import { Heart, History, Home, Library, ListMusic, Plus, Search, Settings, Trash2 } from "lucide-react";
 import type { ReactNode } from "react";
 import { openDialog } from "../../lib/dialogs";
 import { plural } from "../../lib/format";
@@ -37,6 +37,9 @@ export function Sidebar() {
         </NavItem>
         <NavItem icon={<Library />} active={route.name === "library"} onClick={() => router.go({ name: "library" })}>
           Мої плейлисти
+        </NavItem>
+        <NavItem icon={<History />} active={route.name === "history"} onClick={() => router.go({ name: "history" })}>
+          Історія
         </NavItem>
 
         <div className="mx-5 my-4 border-t border-line" />

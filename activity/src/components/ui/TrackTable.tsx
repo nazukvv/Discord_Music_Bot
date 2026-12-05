@@ -10,7 +10,7 @@ import {
 } from "@dnd-kit/core";
 import { SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { GripVertical, Headphones, ListEnd, ListPlus, ListStart, Play } from "lucide-react";
+import { GripVertical, Headphones, ListEnd, ListPlus, ListStart, Play, RotateCcw } from "lucide-react";
 import type { CSSProperties, HTMLAttributes, ReactNode, Ref } from "react";
 import { playTrack } from "../../lib/actions";
 import { openDialog } from "../../lib/dialogs";
@@ -32,12 +32,14 @@ interface Props<T extends Track> {
   extraMenu?: (track: T, index: number) => MenuItem[];
   /** Перетягування рядків (плейлист): з якої позиції на яку. */
   onReorder?: (from: number, to: number) => void;
+  /** Видима кнопка «Повторити» (історія): увімкнути трек зараз. */
+  replay?: boolean;
   loading?: boolean;
   empty?: ReactNode;
 }
 
 /** Таблиця треків із референсу: «# N», обкладинка, назва, канал, тривалість, ❤ і «⋯». */
-export function TrackTable<T extends Track>({ tracks, state, perms, aside, extraMenu, onReorder, loading, empty }: Props<T>) {
+export function TrackTable<T extends Track>({ tracks, state, perms, aside, extraMenu, onReorder, replay, loading, empty }: Props<T>) {
   if (loading && tracks.length === 0) return <TableSkeleton />;
   if (tracks.length === 0) return <>{empty}</>;
   const player = state.player;
@@ -49,6 +51,7 @@ export function TrackTable<T extends Track>({ tracks, state, perms, aside, extra
     paused: !!player?.paused || !!player?.preparing,
     aside: aside?.(track),
     extraMenu: extraMenu?.(track, index) ?? [],
+    replay: !!replay,
   });
 
   if (onReorder) {
@@ -100,6 +103,7 @@ interface RowProps {
   paused: boolean;
   aside: ReactNode;
   extraMenu: MenuItem[];
+  replay: boolean;
 }
 
 interface DragProps {
@@ -124,7 +128,7 @@ function SortableTrackRow(props: RowProps) {
   );
 }
 
-function TrackRow({ track, index, perms, playing, paused, aside, extraMenu, drag }: RowProps & { drag?: DragProps }) {
+function TrackRow({ track, index, perms, playing, paused, aside, extraMenu, replay, drag }: RowProps & { drag?: DragProps }) {
   const lib = useLibrary();
   const label = playLabel(perms, "Грати зараз");
   const blocked = perms.canAdd ? undefined : (perms.hint ?? undefined);
@@ -195,6 +199,18 @@ function TrackRow({ track, index, perms, playing, paused, aside, extraMenu, drag
       <span className="hidden w-14 shrink-0 text-right text-[13px] text-dim tabular-nums @md:block">
         {track.is_live ? "LIVE" : fmtTime(track.duration)}
       </span>
+      {replay && (
+        <button
+          type="button"
+          disabled={!perms.canAdd}
+          onClick={() => void playTrack(track, "now")}
+          aria-label={perms.needsSummon ? "Покликати бота й повторити" : "Повторити"}
+          title={blocked ?? (perms.needsSummon ? "Покликати бота й повторити" : "Повторити")}
+          className="grid size-8 shrink-0 place-items-center rounded-full text-dim transition hover:bg-white/10 hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
+        >
+          <RotateCcw className="size-4" />
+        </button>
+      )}
       <LikeButton track={track} size="sm" />
       <MenuButton items={menu} label="Дії з треком" />
     </div>

@@ -14,10 +14,12 @@ import { Pill } from "../ui/Buttons";
 import { Avatar, Equalizer, LikeButton } from "../ui/Bits";
 import { Tabs } from "../ui/Hero";
 import { Controls, SeekBar, VolumeButton } from "./Player";
+import { SleepButton } from "./SleepButton";
+import { Lyrics } from "../Lyrics";
 import { ClipToggle, VideoClip } from "../VideoClip";
 import { QueueList } from "./QueueList";
 
-export type PanelTab = "now" | "queue";
+export type PanelTab = "now" | "lyrics" | "queue";
 
 interface Props {
   state: GuildState;
@@ -105,6 +107,7 @@ export function NowPlayingSheet({ open, ...props }: Props & { open: boolean }) {
                 onChange={props.onTab}
                 items={[
                   { value: "now", label: "Зараз грає" },
+                  { value: "lyrics", label: "Текст" },
                   { value: "queue", label: queueLabel(state) },
                 ]}
               />
@@ -118,18 +121,21 @@ export function NowPlayingSheet({ open, ...props }: Props & { open: boolean }) {
                 duration={state.player?.queue_duration ?? 0}
                 canControl={perms.canControl}
               />
+            ) : props.tab === "lyrics" ? (
+              <LyricsTab state={state} perms={perms} />
             ) : (
               <NowPlayingCard state={state} perms={perms} video={props.video} large />
             )}
           </div>
-          {props.tab === "now" && state.player?.current && (
+          {props.tab !== "queue" && state.player?.current && (
             <div className="shrink-0 px-5 pb-4">
               <SeekBar player={state.player} enabled={perms.canControl} className="-mx-3" />
               <div className="mt-2 flex items-center justify-between">
                 <Controls state={state} perms={perms} big />
               </div>
-              <div className="mt-2 flex justify-center">
+              <div className="mt-2 flex justify-center gap-2">
                 <VolumeButton volume={state.player.volume} disabled={!perms.canControl} />
+                <SleepButton player={state.player} disabled={!perms.canControl} />
               </div>
             </div>
           )}
@@ -152,6 +158,7 @@ function PanelHeader({ state, tab, onTab, onClose }: Props) {
         onChange={onTab}
         items={[
           { value: "now", label: "Зараз грає" },
+          { value: "lyrics", label: "Текст" },
           { value: "queue", label: queueLabel(state) },
         ]}
       />
@@ -182,12 +189,26 @@ function PanelBody({ state, perms, tab, onTab, video }: Props) {
       </div>
     );
   }
+  if (tab === "lyrics") {
+    return (
+      <div className="h-full pt-3">
+        <LyricsTab state={state} perms={perms} />
+      </div>
+    );
+  }
   return (
     <div className="flex flex-col gap-3 pt-4">
       {state.voice_channel && <UpNextCard state={state} onShowQueue={() => onTab("queue")} />}
       <NowPlayingCard state={state} perms={perms} video={video} />
     </div>
   );
+}
+
+/** Вкладка «Текст»: текст треку, що зараз грає (LRCLIB). */
+function LyricsTab({ state, perms }: { state: GuildState; perms: Perms }) {
+  const current = state.player?.current;
+  if (!current) return <p className="pt-10 text-center text-sm text-dim">Зараз нічого не грає.</p>;
+  return <Lyrics key={current.id} track={current} canSeek={perms.canControl && !!state.player?.can_seek} className="h-full" />;
 }
 
 /** Картка «Далі в черзі» над «Зараз грає». */

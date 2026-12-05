@@ -60,12 +60,20 @@ export function HomePage({ state, perms, onOpenQueue }: { state: GuildState; per
       />
       <div className="border-t border-line" />
       <div className="pb-8">
+        {(rows.data?.length ?? 0) > 0 && (
+          <div className="flex justify-end px-4 pt-2 sm:px-8">
+            <button type="button" onClick={() => router.go({ name: "history" })} className="text-xs font-medium text-dim hover:text-white">
+              Уся історія
+            </button>
+          </div>
+        )}
         <TrackTable<HistoryTrack>
           tracks={rows.data ?? []}
           state={state}
           perms={perms}
           loading={rows.loading}
           aside={(track) => <PlayedBy track={track} />}
+          replay
           empty={
             <div className="pt-6">
               <TableEmpty

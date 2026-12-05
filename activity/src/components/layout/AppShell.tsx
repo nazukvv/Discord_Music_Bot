@@ -7,6 +7,7 @@ import { type Perms, perms as computePerms } from "../../lib/perms";
 import { type Route, router, useRouter } from "../../lib/router";
 import type { GuildState } from "../../lib/types";
 import { Dialogs } from "../Dialogs";
+import { HistoryPage } from "../pages/HistoryPage";
 import { HomePage } from "../pages/HomePage";
 import { LibraryPage, LikesPage, PlaylistPage, ProfilePage } from "../pages/LibraryPages";
 import { NowPage } from "../pages/NowPage";
@@ -117,6 +118,8 @@ function Page({ route, state, perms, onOpenQueue }: { route: Route; state: Guild
       return <ProfilePage state={state} />;
     case "now":
       return <NowPage state={state} perms={perms} />;
+    case "history":
+      return <HistoryPage state={state} perms={perms} />;
   }
 }
 
