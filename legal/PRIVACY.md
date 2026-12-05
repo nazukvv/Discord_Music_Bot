@@ -73,7 +73,7 @@ from the play history of all servers (the tracks stay in the server history with
 If you open the Activity again later, a new empty profile is created.
 
 You can also request access to or deletion of any data related to you (for example, log entries)
-by opening an issue at <https://github.com/nazukvv/Adolfik_Music_Bot/issues>; we will handle it as
+by opening an issue at <https://github.com/nazukvv/Discord_Music_Bot/issues>; we will handle it as
 soon as reasonably possible.
 
 ## 6. Children

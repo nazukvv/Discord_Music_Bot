@@ -39,4 +39,4 @@ Continued use after a change means you accept the updated terms.
 
 ## 7. Contact
 Questions or requests: open an issue at
-<https://github.com/nazukvv/Adolfik_Music_Bot/issues>.
+<https://github.com/nazukvv/Discord_Music_Bot/issues>.
