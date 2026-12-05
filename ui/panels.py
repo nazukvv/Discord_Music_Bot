@@ -330,8 +330,16 @@ class NowPlayingPanel(discord.ui.LayoutView):
         player = _player(interaction)
         assert player is not None
         track = player.current
-        if track is None or not player.skip():
+        if track is None:
             await reply_error(interaction, "Нема чого пропускати.")
+            return
+        skipped, votes, needed = player.vote_skip(interaction.user)
+        if not skipped:
+            player.last_action = f"🗳 {_name(interaction)} голосує за скіп ({votes}/{needed})"
+            await interaction.response.send_message(
+                embed=embeds.action(f"🗳 Голос за скіп зараховано: **{votes}/{needed}**"), ephemeral=True
+            )
+            await player.update_panel()
             return
         player.last_action = f"⏭ {_name(interaction)} пропустив «{track.title[:40]}»"
         await interaction.response.defer()  # панель сама оновиться, коли заграє наступний трек

@@ -52,6 +52,7 @@ class Track:
     thumbnail: str | None = None
     is_live: bool = False
     requester_id: int | None = None
+    autoplay: bool = False  # додав сам бот (автоплей / радіо), а не людина
 
     @property
     def url(self) -> str:
@@ -401,6 +402,24 @@ class YouTube:
             raise YouTubeError("За посиланням нема відео.")
         track.thumbnail = _best_thumbnail(info)
         return Resolved(tracks=[track])
+
+    # ---------- автоплей ----------
+
+    async def mix(self, video_id: str, limit: int = 25) -> list[Track]:
+        """Схожі треки з YouTube Mix («радіо» за треком). Перший у списку — сам трек."""
+        if not _VIDEO_ID_RE.match(video_id):
+            raise YouTubeError("Неправильний id відео.")
+        return await self._run(self._mix_sync, video_id, limit)
+
+    def _mix_sync(self, video_id: str, limit: int) -> list[Track]:
+        url = f"https://www.youtube.com/watch?v={video_id}&list=RD{video_id}"
+        opts = _options(extract_flat="in_playlist", playlistend=limit, noplaylist=False)
+        try:
+            with yt_dlp.YoutubeDL(opts) as ydl:
+                info = ydl.extract_info(url, download=False)
+        except DownloadError as exc:
+            raise _friendly_error(exc) from exc
+        return [t for e in (info or {}).get("entries") or [] if (t := _track_from_entry(e))]
 
     # ---------- стрім ----------
 

@@ -532,7 +532,8 @@ class ActivityServer(LibraryApi, VideoApi, LyricsApi):
 
     async def control(self, request: web.Request) -> web.Response:
         """{guild, action, value?}: pause | resume | toggle | skip | stop | previous_restart | seek | volume | loop
-        | shuffle | sleep (value: хвилини, "track" або 0)."""
+        | shuffle | sleep (value: хвилини, "track" або 0) | autoplay (value: true/false; без value — перемкнути).
+        skip при 3+ людях у войсі — голос (потрібно 50%), без голосування — той, хто замовив, і модератори."""
         body = await self._body(request)
         identity, guild, member = await self._context(request, body)
         self._limit(identity.user_id, "control", 30, 10)
@@ -549,10 +550,14 @@ class ActivityServer(LibraryApi, VideoApi, LyricsApi):
             note = f"⏸ {name} поставив на паузу" if player.is_paused else f"▶️ {name} продовжив"
         elif action == "skip":
             track = player.current
-            if track is None or not player.skip():
+            if track is None:
                 raise ApiError(409, "Нема чого пропускати")
-            note = f"⏭ {name} пропустив «{track.title[:40]}»"
-            panel_refresh = False
+            skipped, votes, needed = player.vote_skip(member)
+            if skipped:
+                note = f"⏭ {name} пропустив «{track.title[:40]}»"
+                panel_refresh = False
+            else:
+                note = f"🗳 {name} голосує за скіп ({votes}/{needed})"
         elif action == "stop":
             player.stop()
             note = f"⏹ {name} зупинив музику"
@@ -584,6 +589,9 @@ class ActivityServer(LibraryApi, VideoApi, LyricsApi):
                 raise ApiError(409, "У черзі замало треків, щоб перемішувати")
             player.shuffle()
             note = f"🔀 {name} перемішав чергу"
+        elif action == "autoplay":
+            on = player.set_autoplay(bool(value) if value is not None else not player.autoplay)
+            note = f"📻 Автоплей {'увімкнув' if on else 'вимкнув'} {name}"
         elif action == "sleep":
             if value == "track":
                 player.set_sleep(None, after_track=True)

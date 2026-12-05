@@ -45,6 +45,7 @@ def track_json(track: Track, guild: discord.Guild | None = None) -> dict[str, An
         "thumbnail": track.thumb_large,
         "thumbnail_small": track.thumb_small,
         "requester": user_json(guild, track.requester_id),
+        "autoplay": track.autoplay,
     }
 
 
@@ -66,6 +67,9 @@ def player_json(player: GuildPlayer | None) -> dict[str, Any] | None:
         "color": f"#{player.color:06x}",
         "last_action": player.last_action,
         "can_seek": bool(current and not current.is_live and player.source is not None),
+        "autoplay": player.autoplay,
+        # Голосування за скіп: хто вже проголосував і скільки треба голосів (1 — голосування не потрібне)
+        "skip": {"votes": [str(uid) for uid in player.skip_votes], "needed": player.skip_needed()},
         # Таймер сну: at — unix-час виходу, after_track — після поточного треку
         "sleep": {"at": player.sleep_at, "after_track": player.sleep_after_track}
         if player.sleep_at or player.sleep_after_track

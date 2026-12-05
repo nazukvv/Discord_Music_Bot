@@ -4,10 +4,13 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import dataclasses
 import enum
 import logging
+import math
 import random
 import time
+from collections import deque
 from collections.abc import Callable, Coroutine
 from typing import TYPE_CHECKING, Any
 
@@ -33,6 +36,10 @@ PANEL_MIN_INTERVAL = 2.5  # мінімум секунд між редагува�
 ACTION_TTL = 90  # скільки секунд показувати «хто що натиснув» у футері
 MAX_QUEUE = 1000
 FRAME_SECONDS = 0.02  # discord.py читає PCM кадрами по 20 мс
+AUTOPLAY_BATCH = 5  # скільки схожих треків додає автоплей за раз
+AUTOPLAY_MAX_DURATION = 15 * 60  # мікси на годину автоплей не бере
+AUTOPLAY_RECENT = 50  # не повторювати треки, що грали недавно
+SKIP_VOTE_MIN_LISTENERS = 3  # з такої кількості людей у войсі скіп — голосуванням (50%)
 
 FFMPEG_BEFORE = "-reconnect 1 -reconnect_streamed 1 -reconnect_delay_max 5 -nostdin"
 FFMPEG_OPTIONS = "-vn"
@@ -116,6 +123,10 @@ class GuildPlayer:
         self.sleep_at: float | None = None
         self.sleep_after_track = False
         self._sleep_task: asyncio.Task[None] | None = None
+        # Голосування за скіп поточного треку (id учасників) і що грало недавно (для автоплею).
+        self.skip_votes: set[int] = set()
+        self._recent_ids: deque[str] = deque(maxlen=AUTOPLAY_RECENT)
+        self._autoplay_task: asyncio.Task[None] | None = None
         self._panel_lock = asyncio.Lock()
         self._panel_waiting = False  # оновлення панелі вже в черзі — нові запити зливаються в нього
         self._panel_new_track = False
@@ -198,13 +209,18 @@ class GuildPlayer:
         """
         free = MAX_QUEUE - len(self.queue)
         tracks = tracks[: max(0, free)]
-        position = len(self.queue) + 1
+        # Треки від автоплею завжди в кінці: те, що замовили люди, стає перед ними.
+        by_people = any(not t.autoplay for t in tracks)
+        insert_at = (
+            next((i for i, t in enumerate(self.queue) if t.autoplay), len(self.queue)) if by_people else len(self.queue)
+        )
+        position = insert_at + 1
         if warm is not None:
             if tracks and self.current is None and not self.queue and self._prefetch is None:
                 self._prefetch = (tracks[0].id, warm)
             else:
                 warm.cancel()
-        self.queue.extend(tracks)
+        self.queue[insert_at:insert_at] = tracks
         if tracks:
             self._wake.set()
             self._ensure_prefetch()
@@ -232,9 +248,44 @@ class GuildPlayer:
             return True
         return None
 
+    # ---------- голосування за скіп ----------
+
+    def listeners(self) -> list[discord.Member]:
+        """Люди (не боти) у голосовому каналі бота."""
+        vc = self.voice
+        channel = getattr(vc, "channel", None) if vc else None
+        return [m for m in getattr(channel, "members", []) if not m.bot]
+
+    def skip_needed(self) -> int:
+        """Скільки голосів треба для скіпу: 1, якщо людей менше трьох, інакше половина (з округленням угору)."""
+        count = len(self.listeners())
+        return 1 if count < SKIP_VOTE_MIN_LISTENERS else math.ceil(count / 2)
+
+    def vote_skip(self, member: discord.abc.User) -> tuple[bool, int, int]:
+        """Голос за скіп поточного треку. Повертає (пропущено?, голосів, потрібно).
+
+        Без голосування пропускає той, хто замовив трек, і модератори (переміщення учасників / керування сервером).
+        """
+        track = self.current
+        if track is None:
+            return False, 0, 0
+        needed = self.skip_needed()
+        perms = getattr(member, "guild_permissions", None)
+        boss = member.id == track.requester_id or bool(perms and (perms.move_members or perms.manage_guild))
+        present = {m.id for m in self.listeners()}
+        self.skip_votes = {uid for uid in self.skip_votes if uid in present}
+        self.skip_votes.add(member.id)
+        votes = len(self.skip_votes)
+        if boss or votes >= needed:
+            self.skip()
+            return True, votes, needed
+        self._notify()
+        return False, votes, needed
+
     def skip(self) -> bool:
         if self.current is None:
             return False
+        self.skip_votes = set()
         self._skip = True
         self._interrupt.set()
         vc = self.voice
@@ -258,6 +309,57 @@ class GuildPlayer:
     async def _sleep_timer(self, delay: float) -> None:
         await asyncio.sleep(delay)
         await self.bot.players.destroy(self.guild.id, "😴 Таймер сну: вимикаю музику. На добраніч!")
+
+    # ---------- автоплей ----------
+
+    @property
+    def autoplay(self) -> bool:
+        # Налаштування живе в PlayerManager: не губиться, коли бот вийде з войсу й повернеться.
+        return self.guild.id in self.bot.players.autoplay_guilds
+
+    def set_autoplay(self, on: bool) -> bool:
+        """Увімкнути/вимкнути автоплей. Вимкнення прибирає з черги треки, які додав автоплей."""
+        if on:
+            self.bot.players.autoplay_guilds.add(self.guild.id)
+            if self.current is not None:
+                self._maybe_autoplay(self.current)
+        else:
+            self.bot.players.autoplay_guilds.discard(self.guild.id)
+            if self._autoplay_task:
+                self._autoplay_task.cancel()
+            self.queue[:] = [t for t in self.queue if not t.autoplay]
+            self._ensure_prefetch()
+        self._notify()
+        return on
+
+    def _maybe_autoplay(self, seed: Track) -> None:
+        """Черга порожня, а автоплей увімкнено — у фоні добираємо схожі треки, поки грає поточний."""
+        if not self.autoplay or self.queue or self.closing:
+            return
+        if self._autoplay_task and not self._autoplay_task.done():
+            return
+        self._autoplay_task = asyncio.create_task(self._autoplay_fill(seed))
+
+    async def _autoplay_fill(self, seed: Track) -> None:
+        try:
+            candidates = await self.bot.yt.mix(seed.id)
+        except YouTubeError as exc:
+            log.warning("[%s] Автоплей: не вдалося взяти схожі треки для %s: %s", self.guild.name, seed.id, exc)
+            return
+        if self.closing or not self.autoplay or self.queue:
+            return  # поки шукали, автоплей вимкнули або люди самі щось додали
+        recent = {seed.id, *self._recent_ids}
+        picks = [
+            dataclasses.replace(t, autoplay=True, requester_id=None)
+            for t in candidates
+            if t.id not in recent and not t.is_live and (t.duration or 0) <= AUTOPLAY_MAX_DURATION
+        ][:AUTOPLAY_BATCH]
+        if not picks:
+            log.info("[%s] Автоплей: нема нових схожих треків для %s", self.guild.name, seed.id)
+            return
+        self.add(picks)
+        self.last_action = f"📻 Автоплей: додав {len(picks)} схожих треків"
+        spawn(self.update_panel())
 
     def stop(self) -> None:
         self.queue.clear()
@@ -362,6 +464,13 @@ class GuildPlayer:
     async def _run(self) -> None:
         try:
             while not self.closing:
+                if not self.queue and self.current is not None and not self._stop:
+                    # Автоплей: зазвичай треки вже додані на старті попереднього; це — запасний шлях.
+                    self._maybe_autoplay(self.current)
+                    if self._autoplay_task and not self._autoplay_task.done():
+                        await asyncio.wait({self._autoplay_task})
+                    if self.queue:
+                        continue
                 if not self.queue:
                     self.current = None
                     self.source = None
@@ -414,6 +523,7 @@ class GuildPlayer:
         """Грає трек до кінця. Повертає False, якщо трек так і не вдалося відтворити."""
         self.current = track
         self.source = None
+        self.skip_votes = set()
         self._interrupt.clear()
         color_task = asyncio.create_task(self.bot.colors.color_for(track.id, track.thumb_small))
         try:
@@ -468,6 +578,8 @@ class GuildPlayer:
                 started = True
                 log.info("[%s] ▶ %s (%s)", self.guild.name, track.title, track.id)
                 self.bot.players.track_started(self, track)
+                self._recent_ids.append(track.id)
+                self._maybe_autoplay(track)  # черга спорожніла — добрати схожі, поки грає цей
                 spawn(self.update_panel(new_track=True))  # не чекаємо: панель може стояти в черзі до 2.5 с
                 self._schedule_prefetch(track)
             else:
@@ -749,7 +861,14 @@ class GuildPlayer:
         self.closing = True
         me = asyncio.current_task()
         self._cancel_prefetch()
-        for task in (self._main_task, self._progress_task, self._alone_task, self._prefetch_timer, self._sleep_task):
+        for task in (
+            self._main_task,
+            self._progress_task,
+            self._alone_task,
+            self._prefetch_timer,
+            self._sleep_task,
+            self._autoplay_task,
+        ):
             if task and task is not me:
                 task.cancel()
         self.queue.clear()
@@ -774,6 +893,7 @@ class PlayerManager:
         self.bot = bot
         self._players: dict[int, GuildPlayer] = {}
         self._locks: dict[int, asyncio.Lock] = {}
+        self.autoplay_guilds: set[int] = set()  # сервери з увімкненим автоплеєм (до перезапуску бота)
         self._listeners: list[Callable[[int], None]] = []
         self._track_listeners: list[Callable[[GuildPlayer, Track], None]] = []
 

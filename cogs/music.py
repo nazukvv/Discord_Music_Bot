@@ -290,8 +290,18 @@ class Music(commands.Cog):
         if not (player := await self._controlled_player(interaction)):
             return
         track = player.current
-        if track is None or not player.skip():
+        if track is None:
             await reply_error(interaction, "Нема чого пропускати.")
+            return
+        skipped, votes, needed = player.vote_skip(interaction.user)
+        if not skipped:
+            player.last_action = f"🗳 {interaction.user.display_name} голосує за скіп ({votes}/{needed})"
+            await interaction.response.send_message(
+                embed=embeds.action(
+                    f"🗳 Голос за скіп зараховано: **{votes}/{needed}** (потрібна половина людей у войсі)"
+                )
+            )
+            await player.update_panel()
             return
         player.last_action = f"⏭ {interaction.user.display_name} пропустив «{track.title[:40]}»"
         await interaction.response.send_message(embed=embeds.action(f"⏭ Пропустив {embeds.link(track)}", track=track))
@@ -348,6 +358,23 @@ class Music(commands.Cog):
         icon = embeds.volume_icon(volume)
         player.last_action = f"{icon} Гучність {volume}% — {interaction.user.display_name}"
         await interaction.response.send_message(embed=embeds.action(f"{icon} Гучність: **{volume}%**"))
+        await player.update_panel()
+
+    @app_commands.command(name="autoplay", description="Автоплей: коли черга закінчиться, добирати схожі треки")
+    @app_commands.rename(mode="режим")
+    @app_commands.describe(mode="Без значення — перемкнути")
+    @app_commands.choices(
+        mode=[app_commands.Choice(name="Увімкнути", value=1), app_commands.Choice(name="Вимкнути", value=0)]
+    )
+    async def autoplay(self, interaction: discord.Interaction, mode: Optional[app_commands.Choice[int]] = None) -> None:
+        if not (player := await self._controlled_player(interaction)):
+            return
+        on = player.set_autoplay(bool(mode.value) if mode else not player.autoplay)
+        text = (
+            "📻 Автоплей **увімкнено**: коли черга закінчиться, додам схожі треки" if on else "📻 Автоплей **вимкнено**"
+        )
+        player.last_action = f"📻 Автоплей {'увімкнув' if on else 'вимкнув'} {interaction.user.display_name}"
+        await interaction.response.send_message(embed=embeds.action(text))
         await player.update_panel()
 
     @app_commands.command(name="sleep", description="Таймер сну: вимкнути музику через N хвилин")
