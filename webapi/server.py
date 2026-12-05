@@ -33,6 +33,7 @@ from webapi.auth import Identity
 from webapi.errors import ApiError
 from webapi.library import LibraryError, Owner
 from webapi.library_api import LibraryApi
+from webapi.lyrics_api import LyricsApi
 from webapi.video_api import VideoApi
 from webapi.state import LOOP_BY_NAME, bot_channel, guild_state, track_json, you_json
 from youtube import Resolved, YouTubeError
@@ -72,7 +73,7 @@ class Client:
     member: discord.Member
 
 
-class ActivityServer(LibraryApi, VideoApi):
+class ActivityServer(LibraryApi, VideoApi, LyricsApi):
     # Базова адреса Discord API (тести підставляють сюди локальний сервер-заглушку).
     discord_api = DISCORD_API
 
@@ -96,6 +97,7 @@ class ActivityServer(LibraryApi, VideoApi):
         r.add_post("/api/token", self.token)
         self._add_library_routes(r)  # /api/me/... — профіль, лайки, плейлисти; /api/history
         self._add_video_routes(r)  # /api/video — кліп поточного треку (без звуку) через бота
+        self._add_lyrics_routes(r)  # /api/lyrics — текст пісні (LRCLIB)
         r.add_get("/api/dev/guilds", self.dev_guilds)
         r.add_get("/api/state", self.state)
         r.add_get("/api/search", self.search)
@@ -530,7 +532,7 @@ class ActivityServer(LibraryApi, VideoApi):
 
     async def control(self, request: web.Request) -> web.Response:
         """{guild, action, value?}: pause | resume | toggle | skip | stop | previous_restart | seek | volume | loop
-        | shuffle."""
+        | shuffle | sleep (value: хвилини, "track" або 0)."""
         body = await self._body(request)
         identity, guild, member = await self._context(request, body)
         self._limit(identity.user_id, "control", 30, 10)
@@ -582,6 +584,18 @@ class ActivityServer(LibraryApi, VideoApi):
                 raise ApiError(409, "У черзі замало треків, щоб перемішувати")
             player.shuffle()
             note = f"🔀 {name} перемішав чергу"
+        elif action == "sleep":
+            if value == "track":
+                player.set_sleep(None, after_track=True)
+                note = f"😴 {name}: вимкну музику після цього треку"
+            elif value is None or value == 0:
+                player.set_sleep(None)
+                note = f"😴 {name} скасував таймер сну"
+            elif isinstance(value, int) and not isinstance(value, bool) and 1 <= value <= 480:
+                player.set_sleep(value)
+                note = f"😴 {name}: вимкну музику через {value} хв"
+            else:
+                raise ApiError(400, 'Для sleep потрібне value: хвилини 1–480, "track" або 0 (скасувати)')
         else:
             raise ApiError(400, f"Невідома дія: {action!r}")
 

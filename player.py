@@ -112,6 +112,10 @@ class GuildPlayer:
         self._pause_after_seek = False
         self._auto_paused = False
         self.closing = False
+        # Таймер сну: коли (time.time()) вийти з войсу, або «після цього треку».
+        self.sleep_at: float | None = None
+        self.sleep_after_track = False
+        self._sleep_task: asyncio.Task[None] | None = None
         self._panel_lock = asyncio.Lock()
         self._panel_waiting = False  # оновлення панелі вже в черзі — нові запити зливаються в нього
         self._panel_new_track = False
@@ -239,6 +243,22 @@ class GuildPlayer:
         self._notify()
         return True
 
+    def set_sleep(self, minutes: int | None, *, after_track: bool = False) -> None:
+        """Таймер сну: вийти через minutes хвилин або після поточного треку; без аргументів — скасувати."""
+        if self._sleep_task:
+            self._sleep_task.cancel()
+            self._sleep_task = None
+        self.sleep_at = None
+        self.sleep_after_track = after_track
+        if minutes:
+            self.sleep_at = time.time() + minutes * 60
+            self._sleep_task = asyncio.create_task(self._sleep_timer(minutes * 60))
+        self._notify()
+
+    async def _sleep_timer(self, delay: float) -> None:
+        await asyncio.sleep(delay)
+        await self.bot.players.destroy(self.guild.id, "😴 Таймер сну: вимикаю музику. На добраніч!")
+
     def stop(self) -> None:
         self.queue.clear()
         self._stop = True
@@ -364,6 +384,11 @@ class GuildPlayer:
                 self._seek_to = None
                 self._pause_after_seek = False
                 played = await self._play_track(track)
+                if self.sleep_after_track and not self.closing:
+                    await self.bot.players.destroy(
+                        self.guild.id, "😴 Таймер сну: трек дограв — вимикаю музику. На добраніч!"
+                    )
+                    return
                 if self._stop or self.closing or not played:
                     continue
                 if self.loop_mode is LoopMode.TRACK and not self._skip:
@@ -724,7 +749,7 @@ class GuildPlayer:
         self.closing = True
         me = asyncio.current_task()
         self._cancel_prefetch()
-        for task in (self._main_task, self._progress_task, self._alone_task, self._prefetch_timer):
+        for task in (self._main_task, self._progress_task, self._alone_task, self._prefetch_timer, self._sleep_task):
             if task and task is not me:
                 task.cancel()
         self.queue.clear()

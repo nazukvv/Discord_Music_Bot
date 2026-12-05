@@ -66,6 +66,10 @@ def player_json(player: GuildPlayer | None) -> dict[str, Any] | None:
         "color": f"#{player.color:06x}",
         "last_action": player.last_action,
         "can_seek": bool(current and not current.is_live and player.source is not None),
+        # Таймер сну: at — unix-час виходу, after_track — після поточного треку
+        "sleep": {"at": player.sleep_at, "after_track": player.sleep_after_track}
+        if player.sleep_at or player.sleep_after_track
+        else None,
     }
 
 

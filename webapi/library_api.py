@@ -156,7 +156,8 @@ class LibraryApi:
 
     async def recent_mine(self, request: web.Request) -> web.Response:
         identity = self._identity(request)
-        return self._json({"tracks": await self._lib().recent_for_user(identity.user_id)})
+        limit = self._history_limit(request, 20)
+        return self._json({"tracks": await self._lib().recent_for_user(identity.user_id, limit)})
 
     # ---------- лайки ----------
 
@@ -287,10 +288,16 @@ class LibraryApi:
 
     # ---------- історія сервера ----------
 
+    @staticmethod
+    def _history_limit(request: web.Request, default: int) -> int:
+        """?limit= для історії: сторінка «Історія» просить більше, ніж Головна."""
+        raw = request.query.get("limit", "")
+        return max(1, min(100, int(raw))) if raw.isdigit() else default
+
     async def history(self, request: web.Request) -> web.Response:
         """Нещодавно на сервері (бачить будь-хто з сервера)."""
         _, guild, _member = await self._context(request)
-        rows = await self._lib().recent_in_guild(guild.id)
+        rows = await self._lib().recent_in_guild(guild.id, self._history_limit(request, 30))
         for row in rows:
             requester_id = row.pop("requester_id")
             member = guild.get_member(int(requester_id)) if requester_id else None

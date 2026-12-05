@@ -350,6 +350,22 @@ class Music(commands.Cog):
         await interaction.response.send_message(embed=embeds.action(f"{icon} Гучність: **{volume}%**"))
         await player.update_panel()
 
+    @app_commands.command(name="sleep", description="Таймер сну: вимкнути музику через N хвилин")
+    @app_commands.rename(minutes="хвилини")
+    @app_commands.describe(minutes="Через скільки хвилин вимкнути музику; 0 — скасувати таймер")
+    async def sleep(self, interaction: discord.Interaction, minutes: app_commands.Range[int, 0, 480]) -> None:
+        if not (player := await self._controlled_player(interaction)):
+            return
+        if minutes == 0:
+            player.set_sleep(None)
+            text = "😴 Таймер сну скасовано"
+        else:
+            player.set_sleep(minutes)
+            text = f"😴 Вимкну музику через **{minutes} хв**"
+        player.last_action = f"{text.replace('**', '')} — {interaction.user.display_name}"
+        await interaction.response.send_message(embed=embeds.action(text))
+        await player.update_panel()
+
     @app_commands.command(name="loop", description="Режим повтору: вимкнено / трек / вся черга")
     @app_commands.rename(mode="режим")
     @app_commands.describe(mode="Без значення — перемкнути на наступний режим")
