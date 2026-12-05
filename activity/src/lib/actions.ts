@@ -91,6 +91,20 @@ export async function control(command: ControlAction): Promise<void> {
   }
 }
 
+/** ⏭: при 3+ людях у войсі — голос за скіп (потрібно 50%); показуємо, скільки вже набралось. */
+export async function skipTrack(): Promise<void> {
+  try {
+    const res = await api.control({ action: "skip" });
+    live.apply(res.state);
+    const skip = res.state.player?.skip;
+    if (skip && skip.votes.includes(res.state.you.id)) {
+      toast(`🗳 Твій голос за скіп: ${skip.votes.length}/${skip.needed}`);
+    }
+  } catch (err) {
+    toastError(err);
+  }
+}
+
 export async function seek(seconds: number): Promise<void> {
   live.seekLocal(seconds);
   await control({ action: "seek", value: Math.round(seconds) });

@@ -17,6 +17,7 @@ import { Controls, SeekBar, VolumeButton } from "./Player";
 import { SleepButton } from "./SleepButton";
 import { Lyrics } from "../Lyrics";
 import { ClipToggle, VideoClip } from "../VideoClip";
+import { AutoplayToggle } from "./AutoplayToggle";
 import { QueueList } from "./QueueList";
 
 export type PanelTab = "now" | "lyrics" | "queue";
@@ -120,6 +121,7 @@ export function NowPlayingSheet({ open, ...props }: Props & { open: boolean }) {
                 total={state.player?.queue_total ?? 0}
                 duration={state.player?.queue_duration ?? 0}
                 canControl={perms.canControl}
+                player={state.player}
               />
             ) : props.tab === "lyrics" ? (
               <LyricsTab state={state} perms={perms} />
@@ -185,6 +187,7 @@ function PanelBody({ state, perms, tab, onTab, video }: Props) {
           total={player?.queue_total ?? 0}
           duration={player?.queue_duration ?? 0}
           canControl={perms.canControl}
+          player={player}
         />
       </div>
     );
@@ -198,7 +201,7 @@ function PanelBody({ state, perms, tab, onTab, video }: Props) {
   }
   return (
     <div className="flex flex-col gap-3 pt-4">
-      {state.voice_channel && <UpNextCard state={state} onShowQueue={() => onTab("queue")} />}
+      {state.voice_channel && <UpNextCard state={state} canControl={perms.canControl} onShowQueue={() => onTab("queue")} />}
       <NowPlayingCard state={state} perms={perms} video={video} />
     </div>
   );
@@ -212,7 +215,7 @@ function LyricsTab({ state, perms }: { state: GuildState; perms: Perms }) {
 }
 
 /** Картка «Далі в черзі» над «Зараз грає». */
-function UpNextCard({ state, onShowQueue }: { state: GuildState; onShowQueue: () => void }) {
+function UpNextCard({ state, canControl, onShowQueue }: { state: GuildState; canControl: boolean; onShowQueue: () => void }) {
   const player = state.player;
   const next = player?.queue[0];
   return (
@@ -220,7 +223,7 @@ function UpNextCard({ state, onShowQueue }: { state: GuildState; onShowQueue: ()
       <div className="flex items-baseline justify-between gap-2">
         <h3 className="text-sm font-semibold">Далі в черзі</h3>
         {player && player.queue_total > 0 && (
-          <button type="button" onClick={onShowQueue} className="text-xs text-dim transition hover:text-white">
+          <button type="button" onClick={onShowQueue} className="shrink-0 text-xs text-dim transition hover:text-white">
             Уся черга
           </button>
         )}
@@ -243,8 +246,13 @@ function UpNextCard({ state, onShowQueue }: { state: GuildState; onShowQueue: ()
           )}
         </>
       ) : (
-        <p className="mt-2 text-xs text-dim">Черга порожня — додай щось із пошуку.</p>
+        <p className="mt-2 text-xs text-dim">
+          {player?.autoplay ? "Автоплей добере схожі треки, коли цей дограє." : "Черга порожня — додай щось із пошуку."}
+        </p>
       )}
+      <div className="mt-3">
+        <AutoplayToggle player={player} disabled={!canControl} />
+      </div>
     </section>
   );
 }

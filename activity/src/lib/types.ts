@@ -20,6 +20,8 @@ export interface Track {
   thumbnail: string;
   thumbnail_small: string;
   requester: UserRef | null;
+  /** Додав автоплей (схожі треки), а не людина. */
+  autoplay?: boolean;
 }
 
 export interface PlayerState {
@@ -36,6 +38,10 @@ export interface PlayerState {
   color: string;
   last_action: string | null;
   can_seek: boolean;
+  /** Автоплей: коли черга закінчиться, бот добирає схожі треки. */
+  autoplay: boolean;
+  /** Голосування за скіп: хто проголосував і скільки треба (1 — голосування не потрібне). */
+  skip: { votes: string[]; needed: number };
   /** Таймер сну: at — unix-час виходу; after_track — після поточного треку. */
   sleep: { at: number | null; after_track: boolean } | null;
 }

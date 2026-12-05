@@ -23,22 +23,31 @@ export function VideoClip({ track, player, className = "" }: { track: Track; pla
   const [error, setError] = useState<string | null>(null);
   const [ready, setReady] = useState(false);
   const [buffering, setBuffering] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const video = useRef<HTMLVideoElement>(null);
   const lastSeek = useRef(0);
 
+  useEffect(() => setAttempt(0), [track.id]);
+
   useEffect(() => {
     let cancelled = false;
+    let retry: number | undefined;
     setSrc(null);
     setError(null);
     setReady(false);
     api
       .video(track.id)
       .then((res) => !cancelled && setSrc(res.url))
-      .catch((err: unknown) => !cancelled && setError(err instanceof Error ? err.message : "Кліп недоступний"));
+      .catch((err: unknown) => {
+        if (cancelled) return;
+        if (attempt === 0) retry = window.setTimeout(() => setAttempt(1), 3000);
+        else setError(err instanceof Error ? err.message : "Кліп недоступний");
+      });
     return () => {
       cancelled = true;
+      window.clearTimeout(retry);
     };
-  }, [track.id]);
+  }, [track.id, attempt]);
 
   const paused = !player || player.paused || player.preparing;
 
@@ -102,7 +111,7 @@ export function VideoClip({ track, player, className = "" }: { track: Track; pla
           onWaiting={() => setBuffering(true)}
           onPlaying={() => setBuffering(false)}
           onCanPlay={() => setBuffering(false)}
-          onError={() => setError("Не вдалося завантажити кліп")}
+          onError={() => (attempt === 0 ? setAttempt(1) : setError("Не вдалося завантажити кліп"))}
           className={`absolute inset-0 size-full object-contain transition-opacity duration-500 ${ready ? "opacity-100" : "opacity-0"}`}
         />
       )}

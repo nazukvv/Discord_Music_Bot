@@ -99,7 +99,8 @@ export type ControlAction =
   | { action: "seek"; value: number }
   | { action: "volume"; value: number }
   | { action: "loop"; value?: LoopMode }
-  | { action: "sleep"; value: number | "track" };
+  | { action: "sleep"; value: number | "track" }
+  | { action: "autoplay"; value?: boolean };
 
 export interface TokenResult {
   access_token: string;

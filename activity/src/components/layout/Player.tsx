@@ -15,7 +15,7 @@ import {
 } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { type CSSProperties, useEffect, useRef, useState } from "react";
-import { control, seek } from "../../lib/actions";
+import { control, seek, skipTrack } from "../../lib/actions";
 import { fmtTime } from "../../lib/format";
 import type { Perms } from "../../lib/perms";
 import { router, useRouter } from "../../lib/router";
@@ -105,9 +105,7 @@ export function Controls({ state, perms, withLike = false, big = false }: { stat
         <SkipBack className="size-5 fill-current" />
       </IconButton>
       <PlayPause player={player} disabled={!can} big={big} />
-      <IconButton label="Наступний" disabled={!can} onClick={() => void control({ action: "skip" })}>
-        <SkipForward className="size-5 fill-current" />
-      </IconButton>
+      <SkipButton state={state} disabled={!can} />
       <IconButton
         label={loopLabel(player)}
         disabled={!perms.canControl || !player}
@@ -124,6 +122,28 @@ export function Controls({ state, perms, withLike = false, big = false }: { stat
         <Shuffle className="size-[18px]" />
       </IconButton>
     </div>
+  );
+}
+
+/** ⏭ з лічильником голосів, коли скіп вирішують голосуванням (3+ людей у войсі). */
+function SkipButton({ state, disabled }: { state: GuildState; disabled: boolean }) {
+  const skip = state.player?.skip;
+  const voting = !!skip && skip.needed > 1;
+  const voted = !!skip && skip.votes.includes(state.you.id);
+  const label = voting
+    ? `${voted ? "Ти вже проголосував" : "Голосувати за скіп"}: ${skip.votes.length}/${skip.needed}`
+    : "Наступний";
+  return (
+    <span className="relative">
+      <IconButton label={label} disabled={disabled} active={voted} onClick={() => void skipTrack()}>
+        <SkipForward className="size-5 fill-current" />
+      </IconButton>
+      {voting && skip.votes.length > 0 && (
+        <span className="pointer-events-none absolute -top-1 -right-1 rounded-full bg-green px-1 text-[10px] leading-4 font-bold text-white tabular-nums">
+          {skip.votes.length}/{skip.needed}
+        </span>
+      )}
+    </span>
   );
 }
 

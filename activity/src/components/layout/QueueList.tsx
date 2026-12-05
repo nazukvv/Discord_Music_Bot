@@ -19,8 +19,9 @@ import { GripVertical, ListMusic, X } from "lucide-react";
 import { jumpTo, moveInQueue, removeFromQueue } from "../../lib/actions";
 import { fmtTime, plural } from "../../lib/format";
 import { media } from "../../lib/media";
-import type { Track } from "../../lib/types";
+import type { PlayerState, Track } from "../../lib/types";
 import { Cover } from "../Cover";
+import { AutoplayToggle } from "./AutoplayToggle";
 import { LikeButton } from "../ui/Bits";
 
 interface Props {
@@ -28,9 +29,11 @@ interface Props {
   total: number;
   duration: number;
   canControl: boolean;
+  /** Стан плеєра — для перемикача автоплею. */
+  player?: PlayerState | null;
 }
 
-export function QueueList({ queue, total, duration, canControl }: Props) {
+export function QueueList({ queue, total, duration, canControl, player }: Props) {
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
     useSensor(TouchSensor, { activationConstraint: { delay: 180, tolerance: 6 } }),
@@ -49,6 +52,7 @@ export function QueueList({ queue, total, duration, canControl }: Props) {
     <section>
       <header className="mb-2 flex items-baseline justify-between gap-3">
         <h3 className="text-sm font-semibold">Далі в черзі</h3>
+        {player !== undefined && <AutoplayToggle player={player} disabled={!canControl} />}
         {total > 0 && (
           <span className="text-xs text-faint tabular-nums">
             {plural(total, "трек", "треки", "треків")} · {fmtTime(duration)}
@@ -128,6 +132,11 @@ function QueueRow({
             <span className="shrink-0 tabular-nums">· {track.is_live ? "наживо" : fmtTime(track.duration)}</span>
           </span>
         </span>
+        {track.autoplay && (
+          <span className="shrink-0 rounded-full bg-green/15 px-1.5 py-0.5 text-[10px] font-semibold text-green" title="Додав автоплей">
+            📻
+          </span>
+        )}
         {track.requester?.avatar && (
           <img
             src={media(track.requester.avatar)}
