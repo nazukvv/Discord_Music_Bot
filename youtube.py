@@ -92,6 +92,31 @@ class Stream:
         return max(0.0, self.available_at - time.time())
 
 
+@dataclass(slots=True)
+class VideoStream:
+    """Окремий відеопотік (без звуку) для показу кліпу в Activity: звук і так грає бот у войсі."""
+
+    url: str
+    mime: str
+    width: int | None
+    height: int | None
+    filesize: int | None
+    fetched_at: float  # time.monotonic()
+    available_at: float = 0.0  # time.time(), як у Stream
+
+    def wait_seconds(self) -> float:
+        return max(0.0, self.available_at - time.time())
+
+
+# 480p H.264 (MP4) грає скрізь, зокрема в Discord на iOS, і бере ~1 Мбіт/с на глядача; далі — будь-яке відео до 480p.
+VIDEO_FORMAT = (
+    "bestvideo[height<=480][vcodec^=avc1]/bestvideo[height<=480][ext=mp4]"
+    "/bestvideo[height<=480][ext=webm]/bestvideo[height<=480]"
+)
+VIDEO_TTL = 2 * 3600  # посилання googlevideo живуть ~6 год; беремо з запасом
+VIDEO_CACHE_SIZE = 32
+
+
 def looks_like_url(text: str) -> bool:
     text = text.strip()
     return text.lower().startswith(("http://", "https://")) or bool(_URL_RE.match(text))
@@ -255,6 +280,9 @@ class YouTube:
         self._inflight: dict[str, asyncio.Future[list[Track]]] = {}
         # Треки з недавніх пошуків: посилання з автокомпліту не треба витягувати вдруге.
         self._known: OrderedDict[str, Track] = OrderedDict()
+        # Відеопотоки для Activity: кеш і запити, що вже в дорозі (кілька глядачів — один запит до YouTube).
+        self._videos: OrderedDict[str, VideoStream] = OrderedDict()
+        self._video_inflight: dict[str, asyncio.Future[VideoStream]] = {}
 
     def close(self) -> None:
         self._pool.shutdown(wait=False, cancel_futures=True)
@@ -379,6 +407,75 @@ class YouTube:
     async def stream(self, track: Track) -> Stream:
         """Свіже пряме аудіо-посилання. Викликати безпосередньо перед відтворенням."""
         return await self._run(self._stream_sync, track.url)
+
+    # ---------- відео (кліп в Activity) ----------
+
+    async def video(self, video_id: str, *, fresh: bool = False) -> VideoStream:
+        """Відеопотік без звуку ≤480p. З кешу, якщо посилання ще свіже; fresh — витягнути заново (після 403)."""
+        if not _VIDEO_ID_RE.match(video_id):
+            raise YouTubeError("Неправильний id відео.")
+        cached = self._videos.get(video_id)
+        if cached and not fresh and time.monotonic() - cached.fetched_at < VIDEO_TTL:
+            return cached
+        if (pending := self._video_inflight.get(video_id)) is not None:
+            return await asyncio.shield(pending)
+        future: asyncio.Future[VideoStream] = asyncio.get_running_loop().create_future()
+        self._video_inflight[video_id] = future
+        try:
+            stream: VideoStream = await self._run(self._video_sync, video_id)
+        except asyncio.CancelledError:
+            future.cancel()
+            raise
+        except Exception as exc:
+            future.set_exception(exc)
+            future.exception()  # позначаємо як оброблену, якщо ніхто більше не чекав
+            raise
+        finally:
+            self._video_inflight.pop(video_id, None)
+        future.set_result(stream)
+        self._videos[video_id] = stream
+        self._videos.move_to_end(video_id)
+        while len(self._videos) > VIDEO_CACHE_SIZE:
+            self._videos.popitem(last=False)
+        return stream
+
+    def forget_video(self, video_id: str) -> None:
+        self._videos.pop(video_id, None)
+
+    def _video_sync(self, video_id: str) -> VideoStream:
+        started = time.perf_counter()
+        try:
+            with yt_dlp.YoutubeDL(_options(format=VIDEO_FORMAT)) as ydl:
+                info = ydl.extract_info(f"https://www.youtube.com/watch?v={video_id}", download=False)
+        except DownloadError as exc:
+            raise _friendly_error(exc) from exc
+        if not info:
+            raise YouTubeError("yt-dlp нічого не повернув.")
+        if info.get("is_live"):
+            raise YouTubeError("Для трансляцій відео не показуємо.")
+        fmt = (
+            info
+            if info.get("url")
+            else next((f for f in info.get("requested_formats") or [] if f.get("vcodec") not in (None, "none")), {})
+        )
+        url = fmt.get("url")
+        if not url or fmt.get("vcodec") in (None, "none"):
+            raise YouTubeError("У цього відео нема відеодоріжки.")
+        ext = fmt.get("ext") or "mp4"
+        size = fmt.get("filesize") or fmt.get("filesize_approx")
+        stream = VideoStream(
+            url=url,
+            mime="video/webm" if ext == "webm" else "video/mp4",
+            width=fmt.get("width"),
+            height=fmt.get("height"),
+            filesize=int(size) if size else None,
+            fetched_at=time.monotonic(),
+            available_at=float(fmt.get("available_at") or info.get("available_at") or 0),
+        )
+        log.debug(
+            "Відео %s (%s, %sp) за %.2fс", video_id, fmt.get("format_id"), stream.height, time.perf_counter() - started
+        )
+        return stream
 
     def _stream_sync(self, url: str) -> Stream:
         started = time.perf_counter()

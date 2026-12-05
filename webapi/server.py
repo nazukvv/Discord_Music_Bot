@@ -33,6 +33,7 @@ from webapi.auth import Identity
 from webapi.errors import ApiError
 from webapi.library import LibraryError, Owner
 from webapi.library_api import LibraryApi
+from webapi.video_api import VideoApi
 from webapi.state import LOOP_BY_NAME, bot_channel, guild_state, track_json, you_json
 from youtube import Resolved, YouTubeError
 
@@ -71,7 +72,7 @@ class Client:
     member: discord.Member
 
 
-class ActivityServer(LibraryApi):
+class ActivityServer(LibraryApi, VideoApi):
     # Базова адреса Discord API (тести підставляють сюди локальний сервер-заглушку).
     discord_api = DISCORD_API
 
@@ -94,6 +95,7 @@ class ActivityServer(LibraryApi):
         r.add_get("/api/config", self.config)
         r.add_post("/api/token", self.token)
         self._add_library_routes(r)  # /api/me/... — профіль, лайки, плейлисти; /api/history
+        self._add_video_routes(r)  # /api/video — кліп поточного треку (без звуку) через бота
         r.add_get("/api/dev/guilds", self.dev_guilds)
         r.add_get("/api/state", self.state)
         r.add_get("/api/search", self.search)
@@ -174,6 +176,7 @@ class ActivityServer(LibraryApi):
         if self.http:
             await self.http.close()
             self.http = None
+        await self._close_video()
 
     # ---------- допоміжне ----------
 

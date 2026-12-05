@@ -43,6 +43,29 @@ def issue(secret: str, *, user_id: int, name: str, avatar: str | None, ttl: int 
     return f"{body}.{_sign(secret, body)}"
 
 
+def sign_value(secret: str, value: str, ttl: int) -> str:
+    """Короткий підписаний токен для одного значення (наприклад, «сервер:відео» для <video src>,
+    куди не передаси заголовок Authorization). Підпис з іншим префіксом — як сесію не використаєш."""
+    body = _b64(json.dumps({"v": value, "exp": int(time.time()) + ttl}, separators=(",", ":")).encode())
+    return f"{body}.{_sign(secret, 'value.' + body)}"
+
+
+def check_value(secret: str, token: str | None) -> str | None:
+    """Значення з токена sign_value або None, якщо підпис не той чи строк минув."""
+    if not token or token.count(".") != 1:
+        return None
+    body, signature = token.split(".")
+    if not hmac.compare_digest(signature, _sign(secret, "value." + body)):
+        return None
+    try:
+        payload = json.loads(_unb64(body))
+        if int(payload["exp"]) < time.time():
+            return None
+        return str(payload["v"])
+    except (ValueError, KeyError, TypeError):
+        return None
+
+
 def verify(secret: str, token: str | None) -> Identity | None:
     """Identity або None, якщо токен підроблений, зіпсований чи прострочений."""
     if not token or token.count(".") != 1:
