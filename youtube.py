@@ -111,10 +111,12 @@ class VideoStream:
 
 
 # 480p H.264 (MP4) грає скрізь, зокрема в Discord на iOS, і бере ~1 Мбіт/с на глядача; далі — будь-яке відео до 480p.
+# Лише звичайні файли (protocol=https): HLS-маніфест (web_safari) проксі кліпу по Range не віддасть.
 VIDEO_FORMAT = (
-    "bestvideo[height<=480][vcodec^=avc1]/bestvideo[height<=480][ext=mp4]"
-    "/bestvideo[height<=480][ext=webm]/bestvideo[height<=480]"
-    "/best[height<=480]"  # клієнт mweb (PO-токен) часто дає лише формат 18: 360p зі звуком — для кліпу теж годиться
+    "bestvideo[height<=480][vcodec^=avc1][protocol=https]/bestvideo[height<=480][ext=mp4][protocol=https]"
+    "/bestvideo[height<=480][ext=webm][protocol=https]/bestvideo[height<=480][protocol=https]"
+    # mweb / android_vr часто дають лише формат 18: 360p зі звуком — для кліпу теж годиться
+    "/best[height<=480][protocol=https]"
 )
 ROUTE_PREFER_FOR = 30 * 60  # що спрацювало після «потрібен вхід» — стільки секунд пробуємо першим
 COOKIES_WARN_EVERY = 30 * 60  # як часто нагадувати в лозі, що кукі треба оновити
@@ -234,7 +236,9 @@ def _needs_login(exc: Exception) -> bool:
     )
 
 
-_PLAIN, _POT, _COOKIES = "без кукі", "PO-токен", "кукі"
+_PLAIN, _ALT, _POT, _COOKIES = "без кукі", "інші клієнти", "PO-токен", "кукі"
+# Клієнти YouTube, яким не потрібен PO-токен: перевірка «не бот» часто стосується лише частини клієнтів.
+ALT_CLIENTS = ["android_vr", "web_safari"]
 _pot_state = {"checked": 0.0, "up": False}
 _route = {"strategy": _PLAIN, "until": 0.0}
 
@@ -252,10 +256,17 @@ def _pot_available() -> bool:
     return bool(_pot_state["up"])
 
 
+def _reason(exc: Exception) -> str:
+    """Суть помилки yt-dlp без «ERROR: [youtube] id:» і хвоста з порадами — для лога."""
+    text = str(exc).splitlines()[0] if str(exc) else type(exc).__name__
+    text = re.sub(r"^ERROR:\s*(\[[^\]]+\]\s*)?([\w-]{11}:\s*)?", "", text)
+    return text[:120]
+
+
 def _plan() -> list[str]:
-    """Сходинки: без кукі → mweb із PO-токеном (якщо є провайдер) → кукі (якщо живі).
+    """Сходинки: без кукі → інші клієнти → mweb із PO-токеном (якщо є провайдер) → кукі (якщо живі).
     Те, що спрацювало останнім після відмови, ставимо першим на ROUTE_PREFER_FOR секунд."""
-    plan = [_PLAIN]
+    plan = [_PLAIN, _ALT]
     if _pot_available():
         plan.append(_POT)
     if _cookies.usable():
@@ -272,6 +283,8 @@ def _extract(target: str, **opts: Any) -> dict[str, Any] | None:
     plan = _plan()
     for index, strategy in enumerate(plan):
         extra = dict(opts)
+        if strategy == _ALT:
+            extra["extractor_args"] = {"youtube": {"player_client": ALT_CLIENTS}}
         if strategy == _POT:
             # mweb бере PO-токен у провайдера bgutil; формати там бідніші, але звук і 360p є.
             extra["extractor_args"] = {"youtube": {"player_client": ["mweb"]}}
@@ -279,13 +292,15 @@ def _extract(target: str, **opts: Any) -> dict[str, Any] | None:
             with yt_dlp.YoutubeDL(_options(cookies=strategy == _COOKIES, **extra)) as ydl:
                 info = ydl.extract_info(target, download=False)
         except DownloadError as exc:
-            fallthrough = _needs_login(exc) or (strategy == _POT and "format is not available" in str(exc).lower())
+            fallthrough = _needs_login(exc) or (
+                strategy in (_ALT, _POT) and "format is not available" in str(exc).lower()
+            )
             if not fallthrough:
                 raise
             if index == len(plan) - 1:
                 _cookies.warn_login()
                 raise
-            log.info("YouTube не пустив (%s) — пробую: %s", strategy, plan[index + 1])
+            log.info("YouTube не пустив (%s: %s) — пробую: %s", strategy, _reason(exc), plan[index + 1])
             continue
         if index > 0:
             _route.update(strategy=strategy, until=time.monotonic() + ROUTE_PREFER_FOR)

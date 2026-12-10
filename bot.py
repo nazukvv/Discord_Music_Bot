@@ -162,7 +162,8 @@ def preflight(settings: Settings) -> list[str]:
         problems.append("Не вдалося завантажити бібліотеку Opus (libopus).")
 
     log.info(
-        "cookies.txt: %s", "знайдено, yt-dlp його використає" if COOKIES_FILE.is_file() else "нема (не обов'язково)"
+        "cookies.txt: %s",
+        "знайдено (запасний варіант, коли YouTube вимагає вхід)" if COOKIES_FILE.is_file() else "нема (не обов'язково)",
     )
     return problems
 
