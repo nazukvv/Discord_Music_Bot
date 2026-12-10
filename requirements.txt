@@ -14,6 +14,9 @@ audioop-lts; python_version >= "3.13"
 # YouTube: пошук і витягування прямого аудіо-посилання.
 # [default] включає yt-dlp-ejs (розв'язувач JS-челенджів YouTube; потрібен Node.js або Deno).
 yt-dlp[default]
+# Плагін PO-токенів для yt-dlp: обхід «Sign in to confirm you're not a bot» без кукі. Сам сервер провайдера
+# (Node) ставить deploy/install.sh тієї ж версії; без нього бот просто працює як раніше.
+bgutil-ytdlp-pot-provider
 
 # aiohttp: HTTP-клієнт і веб-сервер Discord Activity (aiohttp.web, у процесі бота).
 aiohttp>=3.9

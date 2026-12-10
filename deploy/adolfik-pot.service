@@ -1,0 +1,16 @@
+[Unit]
+# Провайдер PO-токенів для yt-dlp (bgutil-ytdlp-pot-provider): допомагає пройти YouTube «Sign in to confirm
+# you're not a bot» без кукі. Слухає лише localhost:4416; плагін yt-dlp у .venv знаходить його сам.
+Description=Adolfik PO token provider (bgutil, localhost:4416)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=__USER__
+WorkingDirectory=__DIR__/.pot-provider/server
+ExecStart=/usr/bin/env node build/main.js
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

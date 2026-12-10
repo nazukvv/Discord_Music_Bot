@@ -10,6 +10,7 @@ import dataclasses
 import logging
 import re
 import shutil
+import socket
 import threading
 import time
 import urllib.error
@@ -113,7 +114,13 @@ class VideoStream:
 VIDEO_FORMAT = (
     "bestvideo[height<=480][vcodec^=avc1]/bestvideo[height<=480][ext=mp4]"
     "/bestvideo[height<=480][ext=webm]/bestvideo[height<=480]"
+    "/best[height<=480]"  # клієнт mweb (PO-токен) часто дає лише формат 18: 360p зі звуком — для кліпу теж годиться
 )
+ROUTE_PREFER_FOR = 30 * 60  # що спрацювало після «потрібен вхід» — стільки секунд пробуємо першим
+COOKIES_WARN_EVERY = 30 * 60  # як часто нагадувати в лозі, що кукі треба оновити
+# Провайдер PO-токенів (bgutil-ytdlp-pot-provider): HTTP-сервер на сервері бота, плагін yt-dlp знаходить його сам.
+POT_ADDRESS = ("127.0.0.1", 4416)
+POT_CHECK_EVERY = 60
 VIDEO_TTL = 2 * 3600  # посилання googlevideo живуть ~6 год; беремо з запасом
 VIDEO_CACHE_SIZE = 32
 
@@ -165,10 +172,126 @@ class _YtdlLogger:
         self._log.debug(msg)
 
     def warning(self, msg: str) -> None:
+        if "cookies are no longer valid" in msg.lower():
+            _cookies.mark_dead()
         self._log.warning(msg)
 
     def error(self, msg: str) -> None:
         self._log.debug(msg)  # помилки й так прилетять як DownloadError
+
+
+class _CookieState:
+    """cookies.txt — останній запасний варіант (див. _extract). Якщо yt-dlp каже, що кукі вже недійсні,
+    цей файл більше не використовуємо, поки його не замінять, і граємо без нього."""
+
+    def __init__(self) -> None:
+        self.dead_mtime: float | None = None  # mtime cookies.txt, який YouTube відкинув
+        self._warned_at = 0.0
+
+    @staticmethod
+    def _mtime() -> float | None:
+        try:
+            return COOKIES_FILE.stat().st_mtime
+        except OSError:
+            return None
+
+    def usable(self) -> bool:
+        mtime = self._mtime()
+        return mtime is not None and mtime != self.dead_mtime
+
+    def dead(self) -> bool:
+        mtime = self._mtime()
+        return mtime is not None and mtime == self.dead_mtime
+
+    def mark_dead(self) -> None:
+        mtime = self._mtime()
+        if mtime is not None and mtime != self.dead_mtime:
+            self.dead_mtime = mtime
+            log.error(
+                "cookies.txt більше не діє (YouTube відкинув кукі) — експортуй нові й заміни файл; поки що граю без кукі"
+            )
+
+    def warn_login(self) -> None:
+        """YouTube вимагає вхід навіть з тим, що є, — нагадати в лозі, але не частіше раза на COOKIES_WARN_EVERY."""
+        now = time.monotonic()
+        if now - self._warned_at > COOKIES_WARN_EVERY:
+            self._warned_at = now
+            state = "протух" if self.dead() else "не допоміг" if COOKIES_FILE.is_file() else "відсутній"
+            log.error("YouTube вимагає вхід («не бот»), а cookies.txt %s — онови кукі (див. README)", state)
+
+
+_cookies = _CookieState()
+
+
+def _needs_login(exc: Exception) -> bool:
+    low = str(exc).lower()
+    return (
+        "sign in to confirm" in low
+        or "not a bot" in low
+        or "confirm your age" in low
+        or "age-restricted" in low
+        or "inappropriate for some users" in low
+    )
+
+
+_PLAIN, _POT, _COOKIES = "без кукі", "PO-токен", "кукі"
+_pot_state = {"checked": 0.0, "up": False}
+_route = {"strategy": _PLAIN, "until": 0.0}
+
+
+def _pot_available() -> bool:
+    """Чи запущено провайдер PO-токенів (перевіряємо не частіше раза на POT_CHECK_EVERY)."""
+    now = time.monotonic()
+    if now - _pot_state["checked"] > POT_CHECK_EVERY:
+        try:
+            with socket.create_connection(POT_ADDRESS, timeout=0.3):
+                up = True
+        except OSError:
+            up = False
+        _pot_state.update(checked=now, up=up)
+    return bool(_pot_state["up"])
+
+
+def _plan() -> list[str]:
+    """Сходинки: без кукі → mweb із PO-токеном (якщо є провайдер) → кукі (якщо живі).
+    Те, що спрацювало останнім після відмови, ставимо першим на ROUTE_PREFER_FOR секунд."""
+    plan = [_PLAIN]
+    if _pot_available():
+        plan.append(_POT)
+    if _cookies.usable():
+        plan.append(_COOKIES)
+    preferred = _route["strategy"]
+    if preferred in plan and preferred != plan[0] and time.monotonic() < float(_route["until"]):
+        plan.remove(preferred)
+        plan.insert(0, preferred)
+    return plan
+
+
+def _extract(target: str, **opts: Any) -> dict[str, Any] | None:
+    """extract_info, що переживає «Sign in to confirm you're not a bot» (див. _plan). Кидає DownloadError."""
+    plan = _plan()
+    for index, strategy in enumerate(plan):
+        extra = dict(opts)
+        if strategy == _POT:
+            # mweb бере PO-токен у провайдера bgutil; формати там бідніші, але звук і 360p є.
+            extra["extractor_args"] = {"youtube": {"player_client": ["mweb"]}}
+        try:
+            with yt_dlp.YoutubeDL(_options(cookies=strategy == _COOKIES, **extra)) as ydl:
+                info = ydl.extract_info(target, download=False)
+        except DownloadError as exc:
+            fallthrough = _needs_login(exc) or (strategy == _POT and "format is not available" in str(exc).lower())
+            if not fallthrough:
+                raise
+            if index == len(plan) - 1:
+                _cookies.warn_login()
+                raise
+            log.info("YouTube не пустив (%s) — пробую: %s", strategy, plan[index + 1])
+            continue
+        if index > 0:
+            _route.update(strategy=strategy, until=time.monotonic() + ROUTE_PREFER_FOR)
+            log.info("YouTube пускає через «%s» — наступні %d хв пробую так одразу", strategy, ROUTE_PREFER_FOR // 60)
+        return info
+    return None
 
 
 def _cookie_file_for_thread() -> str | None:
@@ -182,7 +305,7 @@ def _cookie_file_for_thread() -> str | None:
     return str(target)
 
 
-def _options(**extra: Any) -> dict[str, Any]:
+def _options(*, cookies: bool = False, **extra: Any) -> dict[str, Any]:
     opts: dict[str, Any] = {
         "quiet": True,
         "no_warnings": False,
@@ -197,7 +320,7 @@ def _options(**extra: Any) -> dict[str, Any]:
         "js_runtimes": {"deno": {}, "node": {}},
         "logger": _YtdlLogger(),
     }
-    if cookiefile := _cookie_file_for_thread():
+    if cookies and (cookiefile := _cookie_file_for_thread()):
         opts["cookiefile"] = cookiefile
     opts.update(extra)
     return opts
@@ -207,7 +330,11 @@ def _friendly_error(exc: Exception) -> YouTubeError:
     text = str(exc)
     low = text.lower()
     if "sign in to confirm" in low or "not a bot" in low:
-        msg = "YouTube просить підтвердити, що це не бот. Поклади `cookies.txt` поруч із ботом (див. README)."
+        msg = (
+            "YouTube просить підтвердити, що це не бот, а `cookies.txt` уже не діє — онови кукі (див. README)."
+            if _cookies.dead()
+            else "YouTube просить підтвердити, що це не бот. Поклади свіжий `cookies.txt` поруч із ботом (див. README)."
+        )
     elif "age" in low and ("restricted" in low or "confirm your age" in low):
         msg = "Відео з віковим обмеженням — потрібен `cookies.txt` з акаунта 18+."
     elif "private video" in low:
@@ -349,8 +476,7 @@ class YouTube:
     def _search_sync(self, query: str) -> list[Track]:
         started = time.perf_counter()
         try:
-            with yt_dlp.YoutubeDL(_options(extract_flat=True)) as ydl:
-                info = ydl.extract_info(f"ytsearch{SEARCH_SIZE}:{query}", download=False)
+            info = _extract(f"ytsearch{SEARCH_SIZE}:{query}", extract_flat=True)
         except DownloadError as exc:
             raise _friendly_error(exc) from exc
         tracks = [t for e in (info or {}).get("entries") or [] if (t := _track_from_entry(e))]
@@ -378,10 +504,8 @@ class YouTube:
         return Resolved(tracks=[results[0]])
 
     def _resolve_url_sync(self, url: str, playlist_limit: int = PLAYLIST_LIMIT) -> Resolved:
-        opts = _options(extract_flat="in_playlist", playlistend=playlist_limit, format="bestaudio/best")
         try:
-            with yt_dlp.YoutubeDL(opts) as ydl:
-                info = ydl.extract_info(url, download=False)
+            info = _extract(url, extract_flat="in_playlist", playlistend=playlist_limit, format="bestaudio/best")
         except DownloadError as exc:
             raise _friendly_error(exc) from exc
         if not info:
@@ -413,10 +537,8 @@ class YouTube:
 
     def _mix_sync(self, video_id: str, limit: int) -> list[Track]:
         url = f"https://www.youtube.com/watch?v={video_id}&list=RD{video_id}"
-        opts = _options(extract_flat="in_playlist", playlistend=limit, noplaylist=False)
         try:
-            with yt_dlp.YoutubeDL(opts) as ydl:
-                info = ydl.extract_info(url, download=False)
+            info = _extract(url, extract_flat="in_playlist", playlistend=limit, noplaylist=False)
         except DownloadError as exc:
             raise _friendly_error(exc) from exc
         return [t for e in (info or {}).get("entries") or [] if (t := _track_from_entry(e))]
@@ -464,8 +586,7 @@ class YouTube:
     def _video_sync(self, video_id: str) -> VideoStream:
         started = time.perf_counter()
         try:
-            with yt_dlp.YoutubeDL(_options(format=VIDEO_FORMAT)) as ydl:
-                info = ydl.extract_info(f"https://www.youtube.com/watch?v={video_id}", download=False)
+            info = _extract(f"https://www.youtube.com/watch?v={video_id}", format=VIDEO_FORMAT)
         except DownloadError as exc:
             raise _friendly_error(exc) from exc
         if not info:
@@ -498,10 +619,8 @@ class YouTube:
 
     def _stream_sync(self, url: str) -> Stream:
         started = time.perf_counter()
-        opts = _options(format="bestaudio[acodec=opus]/bestaudio/best")
         try:
-            with yt_dlp.YoutubeDL(opts) as ydl:
-                info = ydl.extract_info(url, download=False)
+            info = _extract(url, format="bestaudio[acodec=opus]/bestaudio/best")
         except DownloadError as exc:
             raise _friendly_error(exc) from exc
         if not info:
